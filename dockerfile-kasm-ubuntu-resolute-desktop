@@ -39,6 +39,22 @@ ARG http_proxy=http://192.168.2.1:37896
 ARG https_proxy=http://192.168.2.1:37896
 ARG no_proxy="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn,.ftp.sjtu.edu"
 ARG NO_PROXY="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn"
+ENV http_proxy=$http_proxy \
+    https_proxy=$https_proxy \
+    HTTP_PROXY=$http_proxy \
+    HTTPS_PROXY=$https_proxy \
+    no_proxy=$no_proxy \
+    NO_PROXY=$NO_PROXY
+
+# Route APT traffic through the build proxy while allowing configured mirrors to bypass it.
+RUN printf 'Acquire::http::Proxy "%s";\n' "$http_proxy" \
+      > /etc/apt/apt.conf.d/99-build-proxy && \
+    printf 'Acquire::https::Proxy "%s";\n' "$https_proxy" \
+      >> /etc/apt/apt.conf.d/99-build-proxy && \
+    printf '%s\n' \
+      'Acquire::http::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
+      'Acquire::https::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
+      >> /etc/apt/apt.conf.d/99-build-proxy
 
 # Remove desktop applications that are not part of this image before installing
 # the application set defined by the standard Ubuntu Resolute Dockerfile.
@@ -149,98 +165,112 @@ RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 
     chmod 710 /etc/ssl/private 2>/dev/null || true && \
     chmod 640 /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true
 
-# Optional local customizations are copied when supplied beside this Dockerfile.
+# Keep the local Flacon, KasmVNC package, and startup files supplied beside this Dockerfile.
 COPY ./Flacon-13.0.1-x86_64.AppImage /opt/flacon/Flacon.AppImage
-COPY ./scrcpy-linux-x86_64-v4.0.tar.gz /tmp/scrcpy.tar.gz
-COPY ./LiveAgent-v2.0.19-Linux-x86_64.deb /tmp/LiveAgent.deb
 COPY ./kasmvncserver_resolute_1.5.0_amd64.deb /tmp/kasmvncserver.deb
-COPY ./kasm_novnc/ /tmp/kasm_novnc_source/
 COPY ./dockerstartup /dockerstartup
 
-# Install optional local applications and replace the web client when their files exist.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends /tmp/kasmvncserver.deb && \
+    rm -f /tmp/kasmvncserver.deb && \
+    rm -rf /var/lib/apt/lists/*
+
+# Download scrcpy, LiveAgent, and the latest noVNC release through the build proxy.
 RUN set -eux; \
-    if [ -f /opt/flacon/Flacon.AppImage ]; then \
-      apt-get update && apt-get install -y --no-install-recommends \
-        libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-        libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
-      chmod +x /opt/flacon/Flacon.AppImage; \
-      printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Flacon' \
-        'Comment=Audio File Encoder' \
-        'Exec=env QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins:/usr/lib/x86_64-linux-gnu/qt5/plugins /opt/flacon/Flacon.AppImage' \
-        'Icon=flacon' 'Terminal=false' 'Categories=AudioVideo;Audio;Encoder;' \
-        'StartupNotify=true' > /usr/share/applications/flacon.desktop; \
-    else \
-      rm -rf /opt/flacon; \
-    fi; \
-    if [ -f /tmp/scrcpy.tar.gz ]; then \
-      mkdir -p /opt/scrcpy; \
-      tar -xzf /tmp/scrcpy.tar.gz -C /opt/scrcpy --strip-components=1; \
-      ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy; \
-      rm -f /tmp/scrcpy.tar.gz; \
-    fi; \
-    if [ -f /tmp/LiveAgent.deb ]; then \
-      apt-get update && apt-get install -y /tmp/LiveAgent.deb; \
-      rm -f /tmp/LiveAgent.deb; \
-    fi; \
-    if [ -f /tmp/kasmvncserver.deb ]; then \
-      apt-get update && apt-get install -y --no-install-recommends /tmp/kasmvncserver.deb; \
-      rm -f /tmp/kasmvncserver.deb; \
-    fi; \
-    if [ -d /tmp/kasm_novnc_source ]; then \
-      rm -rf /usr/share/kasmvnc/www/*; \
-      cp -a /tmp/kasm_novnc_source/. /usr/share/kasmvnc/www/; \
-      chown -R root:ssl-cert /usr/share/kasmvnc/www; \
-      chmod -R 755 /usr/share/kasmvnc/www; \
-      rm -rf /tmp/kasm_novnc_source; \
-    fi; \
-    if [ -d /dockerstartup ]; then \
-      chmod -R +x /dockerstartup; \
-      chown -R 1000:1000 /dockerstartup; \
-    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+      libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
+    mkdir -p /opt/scrcpy /tmp/novnc; \
+    SCRCPY_URL=$(curl --fail --location --proxy "$https_proxy" \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/Genymobile/scrcpy/releases/latest | \
+      jq -r '.assets[] | select(.name | test("scrcpy-linux-x86_64.*\\.tar\\.gz$")) | .browser_download_url' | head -n 1); \
+    curl --fail --location --proxy "$https_proxy" -o /tmp/scrcpy.tar.gz "$SCRCPY_URL"; \
+    tar -xzf /tmp/scrcpy.tar.gz -C /opt/scrcpy --strip-components=1; \
+    ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy; \
+    NOVNC_URL=$(curl --fail --location --proxy "$https_proxy" \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/dandelions/noVNC/releases/latest | \
+      jq -r '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' | head -n 1); \
+    curl --fail --location --proxy "$https_proxy" -o /tmp/novnc.zip "$NOVNC_URL"; \
+    unzip -q /tmp/novnc.zip -d /tmp/novnc; \
+    NOVNC_ROOT=$(find /tmp/novnc -type d -name dist -print -quit); \
+    test -n "$NOVNC_ROOT"; \
+    rm -rf /usr/share/kasmvnc/www/*; \
+    cp -a "$NOVNC_ROOT"/. /usr/share/kasmvnc/www/; \
+    LIVEAGENT_URL=$(curl --fail --location --proxy "$https_proxy" \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/dandelions/LiveAgent/releases/latest | \
+      jq -r '.assets[] | select(.name | endswith("Linux-x86_64.deb")) | .browser_download_url' | head -n 1); \
+    curl --fail --location --proxy "$https_proxy" -o /tmp/LiveAgent.deb "$LIVEAGENT_URL"; \
+    apt-get install -y /tmp/LiveAgent.deb; \
+    rm -f /tmp/LiveAgent.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
+    rm -rf /tmp/novnc; \
+    chown -R root:ssl-cert /usr/share/kasmvnc/www; \
+    chmod -R 755 /usr/share/kasmvnc/www; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
-# Configure scrcpy's wireless launcher when the optional binary was supplied.
-RUN if [ -x /usr/local/bin/scrcpy ]; then \
-      printf '%s\n' '#!/bin/bash' \
-        'DEVICE_ADDR="192.168.2.210:5555"' \
-        'echo "Connecting to ${DEVICE_ADDR}..."' \
-        'adb connect "${DEVICE_ADDR}"' \
-        'sleep 1' \
-        'if adb devices | grep -q "${DEVICE_ADDR}.*device"; then' \
-        '  /usr/local/bin/scrcpy -s --no-audio "${DEVICE_ADDR}"' \
-        'else' \
-        '  echo "Unable to connect to ${DEVICE_ADDR}."' \
-        '  exit 1' \
-        'fi' > /usr/local/bin/start_scrcpy.sh && \
-      chmod +x /usr/local/bin/start_scrcpy.sh && \
-      printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' \
-        'Name=Scrcpy (192.168.2.210)' 'GenericName=Android Screen Mirroring' \
-        'Exec=/usr/local/bin/start_scrcpy.sh' 'Terminal=true' \
-        'Categories=Utility;RemoteAccess;' 'StartupNotify=true' > /usr/share/applications/scrcpy.desktop; \
-    fi
+# Configure the Flacon desktop entry.
+RUN printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Flacon' \
+      'Comment=Audio File Encoder' \
+      'Exec=env QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins:/usr/lib/x86_64-linux-gnu/qt5/plugins /opt/flacon/Flacon.AppImage' \
+      'Icon=flacon' 'Terminal=false' 'Categories=AudioVideo;Audio;Encoder;' \
+      'StartupNotify=true' > /usr/share/applications/flacon.desktop
 
-# Install the current Node.js runtime and Codex CLI when the base image has network access.
-ENV NVM_DIR="/usr/local/nvm"
-RUN mkdir -p "$NVM_DIR" && \
-    curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash && \
-    . "$NVM_DIR/nvm.sh" && \
-    nvm install 22 && \
-    nvm alias default 22 && \
-    npm config set proxy "$http_proxy" && \
-    npm config set https-proxy "$https_proxy" && \
-    npm config set registry https://registry.npmmirror.com && \
-    npm install -g @openai/codex@latest && \
-    node_bin_dir=$(dirname "$(command -v node)") && \
-    ln -sf "$node_bin_dir/node" /usr/local/bin/node && \
-    ln -sf "$node_bin_dir/npm" /usr/local/bin/npm && \
-    ln -sf "$node_bin_dir/npx" /usr/local/bin/npx && \
-    ln -sf "$node_bin_dir/codex" /usr/local/bin/codex && \
-    rm -f /root/.npmrc && \
-    chmod -R 755 "$NVM_DIR"
-RUN printf '%s\n' 'export NVM_DIR="/usr/local/nvm"' \
-      '[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"' \
-      '[ -s "$NVM_DIR/bash_completion" ] && . "$NVM_DIR/bash_completion"' >> /etc/bash.bashrc
+# Configure scrcpy's wireless launcher.
+RUN printf '%s\n' '#!/bin/bash' \
+      'DEVICE_ADDR="192.168.2.210:5555"' \
+      'echo "Connecting to ${DEVICE_ADDR}..."' \
+      'adb connect "${DEVICE_ADDR}"' \
+      'sleep 1' \
+      'if adb devices | grep -q "${DEVICE_ADDR}.*device"; then' \
+      '  /usr/local/bin/scrcpy -s --no-audio "${DEVICE_ADDR}"' \
+      'else' \
+      '  echo "Unable to connect to ${DEVICE_ADDR}."' \
+      '  exit 1' \
+      'fi' > /usr/local/bin/start_scrcpy.sh && \
+    chmod +x /usr/local/bin/start_scrcpy.sh && \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' \
+      'Name=Scrcpy (192.168.2.210)' 'GenericName=Android Screen Mirroring' \
+      'Exec=/usr/local/bin/start_scrcpy.sh' 'Terminal=true' \
+      'Categories=Utility;RemoteAccess;' 'StartupNotify=true' > /usr/share/applications/scrcpy.desktop
+
+RUN chmod -R +x /dockerstartup && \
+    chown -R 1000:1000 /dockerstartup
+
+# Install the latest Obsidian release through the build proxy.
+RUN set -eux; \
+    OBSIDIAN_URL=$(curl --fail --location --proxy "$https_proxy" \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/obsidianmd/obsidian-releases/releases/latest | \
+      jq -r '.assets[] | select(.name | endswith("_amd64.deb")) | .browser_download_url' | head -n 1); \
+    test -n "$OBSIDIAN_URL"; \
+    curl --fail --location --proxy "$https_proxy" -o /tmp/obsidian.deb "$OBSIDIAN_URL"; \
+    apt-get update; \
+    apt-get install -y /tmp/obsidian.deb; \
+    rm -f /tmp/obsidian.deb; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
+
+# Install Synology Drive Client through the build proxy.
+RUN curl --fail --location --proxy "$https_proxy" -o /tmp/synology-drive.deb \
+      "https://global.synologydownload.com/download/Utility/SynologyDriveClient/4.0.3-17892/Ubuntu/Installer/synology-drive-client-17892.x86_64.deb" && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends /tmp/synology-drive.deb && \
+    rm -f /tmp/synology-drive.deb && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Remove build-only proxy configuration and proxy environment variables from the image.
+RUN rm -f /etc/apt/apt.conf.d/99-build-proxy
+ENV http_proxy="" \
+    https_proxy="" \
+    HTTP_PROXY="" \
+    HTTPS_PROXY="" \
+    no_proxy="" \
+    NO_PROXY=""
 
 # Keep Chrome software rendering settings and desktop mode launchers available.
 RUN mkdir -p /home/kasm-user/.local/share/applications && \
