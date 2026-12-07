@@ -29,28 +29,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
                   /ubuntu/install/gamepad_utils/install_gamepad_utils.sh \
                   /ubuntu/install/cleanup/cleanup.sh"
 
-# Configure build-time proxy settings without persisting them in the final image.
-ARG http_proxy=http://192.168.2.1:37896
-ARG https_proxy=http://192.168.2.1:37896
-ARG no_proxy="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn,.ftp.sjtu.edu"
-ARG NO_PROXY="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn"
-ENV http_proxy=$http_proxy \
-    https_proxy=$https_proxy \
-    HTTP_PROXY=$http_proxy \
-    HTTPS_PROXY=$https_proxy \
-    no_proxy=$no_proxy \
-    NO_PROXY=$NO_PROXY
-
-# Route APT traffic through the build proxy when one is supplied.
-RUN if [ -n "$http_proxy" ] || [ -n "$https_proxy" ]; then \
-      printf 'Acquire::http::Proxy "%s";\n' "$http_proxy" > /etc/apt/apt.conf.d/99-build-proxy && \
-      printf 'Acquire::https::Proxy "%s";\n' "$https_proxy" >> /etc/apt/apt.conf.d/99-build-proxy && \
-      printf '%s\n' \
-        'Acquire::http::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
-        'Acquire::https::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
-        >> /etc/apt/apt.conf.d/99-build-proxy; \
-    fi
-
 # Copy and run the standard Ubuntu Resolute application installers.
 COPY ./src/ $INST_DIR
 RUN for SCRIPT in $INST_SCRIPTS; do \
@@ -170,28 +148,28 @@ RUN set -eux; \
       flacon jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
       libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
     mkdir -p /opt/scrcpy /tmp/novnc; \
-    SCRCPY_URL=$(curl --fail --location --proxy "$https_proxy" \
+    SCRCPY_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/Genymobile/scrcpy/releases/latest | \
       jq -r '.assets[] | select(.name | test("scrcpy-linux-x86_64.*\\.tar\\.gz$")) | .browser_download_url' | head -n 1); \
-    curl --fail --location --proxy "$https_proxy" -o /tmp/scrcpy.tar.gz "$SCRCPY_URL"; \
+    curl --fail --location -o /tmp/scrcpy.tar.gz "$SCRCPY_URL"; \
     tar -xzf /tmp/scrcpy.tar.gz -C /opt/scrcpy --strip-components=1; \
     ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy; \
-    NOVNC_URL=$(curl --fail --location --proxy "$https_proxy" \
+    NOVNC_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/dandelions/noVNC/releases/latest | \
       jq -r '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' | head -n 1); \
-    curl --fail --location --proxy "$https_proxy" -o /tmp/novnc.zip "$NOVNC_URL"; \
+    curl --fail --location -o /tmp/novnc.zip "$NOVNC_URL"; \
     unzip -q /tmp/novnc.zip -d /tmp/novnc; \
     NOVNC_ROOT=$(find /tmp/novnc -type d -name dist -print -quit); \
     test -n "$NOVNC_ROOT"; \
     rm -rf /usr/share/kasmvnc/www/*; \
     cp -a "$NOVNC_ROOT"/. /usr/share/kasmvnc/www/; \
-    LIVEAGENT_URL=$(curl --fail --location --proxy "$https_proxy" \
+    LIVEAGENT_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/dandelions/LiveAgent/releases/latest | \
       jq -r '.assets[] | select(.name | endswith("Linux-x86_64.deb")) | .browser_download_url' | head -n 1); \
-    curl --fail --location --proxy "$https_proxy" -o /tmp/LiveAgent.deb "$LIVEAGENT_URL"; \
+    curl --fail --location -o /tmp/LiveAgent.deb "$LIVEAGENT_URL"; \
     apt-get install -y /tmp/LiveAgent.deb; \
     rm -f /tmp/LiveAgent.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
     rm -rf /tmp/novnc; \
@@ -221,37 +199,28 @@ RUN printf '%s\n' '#!/bin/bash' \
 RUN chmod -R +x /dockerstartup && \
     chown -R 1000:1000 /dockerstartup
 
-# Install the latest Obsidian release through the build proxy.
+# Install the latest Obsidian release.
 RUN set -eux; \
-    OBSIDIAN_URL=$(curl --fail --location --proxy "$https_proxy" \
+    OBSIDIAN_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/obsidianmd/obsidian-releases/releases/latest | \
       jq -r '.assets[] | select(.name | endswith("_amd64.deb")) | .browser_download_url' | head -n 1); \
     test -n "$OBSIDIAN_URL"; \
-    curl --fail --location --proxy "$https_proxy" -o /tmp/obsidian.deb "$OBSIDIAN_URL"; \
+    curl --fail --location -o /tmp/obsidian.deb "$OBSIDIAN_URL"; \
     apt-get update; \
     apt-get install -y /tmp/obsidian.deb; \
     rm -f /tmp/obsidian.deb; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
-# Install Synology Drive Client through the build proxy.
-RUN curl --fail --location --proxy "$https_proxy" -o /tmp/synology-drive.deb \
+# Install Synology Drive Client.
+RUN curl --fail --location -o /tmp/synology-drive.deb \
       "https://global.synologydownload.com/download/Utility/SynologyDriveClient/4.0.3-17892/Ubuntu/Installer/synology-drive-client-17892.x86_64.deb" && \
     apt-get update && \
     apt-get install -y --no-install-recommends /tmp/synology-drive.deb && \
     rm -f /tmp/synology-drive.deb && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
-
-# Remove build-only proxy configuration and proxy environment variables from the image.
-RUN rm -f /etc/apt/apt.conf.d/99-build-proxy
-ENV http_proxy="" \
-    https_proxy="" \
-    HTTP_PROXY="" \
-    HTTPS_PROXY="" \
-    no_proxy="" \
-    NO_PROXY=""
 
 # Keep Chrome software rendering settings and desktop mode launchers available.
 RUN mkdir -p /home/kasm-user/.local/share/applications && \
