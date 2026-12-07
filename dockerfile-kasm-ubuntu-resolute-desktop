@@ -8,7 +8,7 @@ ENV HOME /home/kasm-default-profile
 ENV STARTUPDIR /dockerstartup
 WORKDIR $HOME
 
-### Envrionment config 
+### Environment config
 ENV DEBIAN_FRONTEND=noninteractive \
     SKIP_CLEAN=true \
     KASM_RX_HOME=$STARTUPDIR/kasmrx \
@@ -34,22 +34,234 @@ ENV DEBIAN_FRONTEND=noninteractive \
                   /ubuntu/install/gamepad_utils/install_gamepad_utils.sh \
                   /ubuntu/install/cleanup/cleanup.sh"
 
-# Copy install scripts
+# Configure build-time proxy settings without persisting them in the final image.
+ARG http_proxy=http://192.168.2.1:37896
+ARG https_proxy=http://192.168.2.1:37896
+ARG no_proxy="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn,.ftp.sjtu.edu"
+ARG NO_PROXY="localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn"
+
+# Remove desktop applications that are not part of this image before installing
+# the application set defined by the standard Ubuntu Resolute Dockerfile.
+RUN set -eux; \
+    TO_PURGE=$(dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | \
+      grep -E '^(signal-desktop|zoom|telegram-desktop|thunderbird|obs-studio|firefox|firefox-esr|onlyoffice-desktopeditors|slack-desktop|slack)(:[^[:space:]]+)?$' || true); \
+    if [ -n "$TO_PURGE" ]; then \
+      apt-get purge -y --auto-remove $TO_PURGE; \
+    fi; \
+    find /usr/share/applications /usr/local/share/applications -type f \
+      \( -iname '*signal*.desktop' -o -iname '*zoom*.desktop' -o \
+         -iname '*telegram*.desktop' -o -iname '*thunderbird*.desktop' -o \
+         -iname '*obs*.desktop' -o -iname '*firefox*.desktop' -o \
+         -iname '*onlyoffice*.desktop' -o -iname '*slack*.desktop' \) \
+      -delete 2>/dev/null || true; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
+
+# Copy and run the standard Ubuntu Resolute application installers.
 COPY ./src/ $INST_DIR
+RUN for SCRIPT in $INST_SCRIPTS; do \
+      bash ${INST_DIR}${SCRIPT} || exit 1; \
+    done && \
+    $STARTUPDIR/set_user_permission.sh $HOME && \
+    rm -f /etc/X11/xinit/Xclients && \
+    chown 1000:0 $HOME && \
+    mkdir -p /home/kasm-user && \
+    chown -R 1000:0 /home/kasm-user && \
+    rm -Rf ${INST_DIR}
 
-# Run installations
-RUN \
-  for SCRIPT in $INST_SCRIPTS; do \
-    bash ${INST_DIR}${SCRIPT} || exit 1; \
-  done && \
-  $STARTUPDIR/set_user_permission.sh $HOME && \
-  rm -f /etc/X11/xinit/Xclients && \
-  chown 1000:0 $HOME && \
-  mkdir -p /home/kasm-user && \
-  chown -R 1000:0 /home/kasm-user && \
-  rm -Rf ${INST_DIR}
+# Replace IBus with Fcitx5 and install the desktop utilities used by the reference image.
+RUN apt-get update && \
+    apt-get purge -y ibus ibus-libpinyin ibus-gtk ibus-gtk3 ibus-data || true && \
+    apt-get install -y --no-install-recommends \
+      locales locales-all fonts-wqy-microhei dbus-x11 \
+      fcitx5 fcitx5-pinyin fcitx5-chinese-addons fcitx5-configtool \
+      fcitx5-frontend-gtk2 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 \
+      libgtk-3-bin libgtk2.0-bin zenity kdialog xdg-desktop-portal xdg-desktop-portal-gtk \
+      dconf-cli x11-utils wget ca-certificates onboard flameshot \
+      zip unzip p7zip-full variety adb android-sdk-platform-tools-common \
+      libsdl2-2.0-0 libavcodec-extra libavformat-dev libswscale-dev libusb-1.0-0 \
+      cron libwebkit2gtk-4.1-0 && \
+    mkdir -p /var/run/dbus && \
+    dbus-uuidgen --ensure=/etc/machine-id && \
+    locale-gen zh_CN.UTF-8 && \
+    rm -rf /var/lib/apt/lists/*
 
-# Userspace Runtime
+ENV NO_AT_BRIDGE=1
+
+RUN groupadd -f plugdev && usermod -aG plugdev kasm-user && \
+    groupadd -f ssl-cert && gpasswd -a kasm-user ssl-cert
+
+# Use Nemo for directory selection and file browsing.
+RUN apt-get update && apt-get install -y --no-install-recommends nemo nemo-fileroller && \
+    rm -rf /var/lib/apt/lists/* && \
+    if [ -f /usr/share/applications/nemo.desktop ]; then \
+      sed -i '/OnlyShowIn=/d' /usr/share/applications/nemo.desktop; \
+    fi
+RUN mkdir -p /etc/skel/.config && \
+    printf '%s\n' '[Default Applications]' 'inode/directory=nemo.desktop' \
+      'x-scheme-handler/file=nemo.desktop' > /etc/skel/.config/mimeapps.list
+
+# Set the Fcitx5 defaults and desktop environment variables for new profiles.
+RUN mkdir -p /etc/skel/.config/fcitx5 /etc/profile.d && \
+    printf '%s\n' '[Hotkey]' 'EnumerateWithTriggerKeys=True' '' \
+      '[Hotkey/TriggerKeys]' '0=Control+space' '1=Shift+Shift_L' > /etc/skel/.config/fcitx5/config && \
+    printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=us' 'DefaultIM=pinyin' '' \
+      '[Groups/0/Items/0]' 'Name=pinyin' 'Layout=' '' \
+      '[Groups/0/Items/1]' 'Name=keyboard-us' 'Layout=' '' \
+      '[GroupOrder]' '0=Default' > /etc/skel/.config/fcitx5/profile && \
+    printf '%s\n' \
+      'export GTK_IM_MODULE=fcitx' \
+      'export QT_IM_MODULE=fcitx' \
+      'export XMODIFIERS=@im=fcitx' \
+      'export CLUTTER_IM_MODULE=fcitx' \
+      'export XDG_RUNTIME_DIR=/run/user/1000' \
+      'export GDK_BACKEND=x11' \
+      'export GSK_RENDERER=cairo' \
+      'export LIBGL_ALWAYS_SOFTWARE=1' > /etc/profile.d/fcitx.sh && \
+    chmod +x /etc/profile.d/fcitx.sh
+
+RUN printf '%s\n' \
+      'GTK_IM_MODULE=fcitx' \
+      'QT_IM_MODULE=fcitx' \
+      'XMODIFIERS=@im=fcitx' \
+      'CLUTTER_IM_MODULE=fcitx' \
+      'XDG_RUNTIME_DIR=/run/user/1000' \
+      'GDK_BACKEND=x11' \
+      'GSK_RENDERER=cairo' \
+      'LIBGL_ALWAYS_SOFTWARE=1' >> /etc/environment && \
+    mkdir -p /run/user/1000 && \
+    chown 1000:1000 /run/user/1000 && \
+    chmod 700 /run/user/1000
+
+# Start the utilities that need to be available in the XFCE session.
+RUN mkdir -p /etc/xdg/autostart && \
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Variety' \
+      'Exec=variety --nowelcome' 'X-GNOME-Autostart-enabled=true' > /etc/xdg/autostart/variety.desktop && \
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Onboard On-Screen Keyboard' \
+      'Exec=onboard' 'Hidden=false' 'NoDisplay=false' \
+      'X-GNOME-Autostart-enabled=true' > /etc/xdg/autostart/onboard.desktop && \
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Exec=sh -c "sleep 2 && fcitx5 -d --replace"' \
+      'Hidden=false' 'NoDisplay=false' 'X-GNOME-Autostart-enabled=true' \
+      'Name=Fcitx5 Daemon' > /etc/xdg/autostart/fcitx5.desktop
+
+# Allow KasmVNC to read the generated snakeoil certificate when present.
+RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true && \
+    chmod 710 /etc/ssl/private 2>/dev/null || true && \
+    chmod 640 /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true
+
+# Optional local customizations are copied when supplied beside this Dockerfile.
+COPY ./Flacon-13.0.1-x86_64.AppImage /opt/flacon/Flacon.AppImage
+COPY ./scrcpy-linux-x86_64-v4.0.tar.gz /tmp/scrcpy.tar.gz
+COPY ./LiveAgent-v2.0.19-Linux-x86_64.deb /tmp/LiveAgent.deb
+COPY ./kasmvncserver_resolute_1.5.0_amd64.deb /tmp/kasmvncserver.deb
+COPY ./kasm_novnc/ /tmp/kasm_novnc_source/
+COPY ./dockerstartup /dockerstartup
+
+# Install optional local applications and replace the web client when their files exist.
+RUN set -eux; \
+    if [ -f /opt/flacon/Flacon.AppImage ]; then \
+      apt-get update && apt-get install -y --no-install-recommends \
+        libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+        libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
+      chmod +x /opt/flacon/Flacon.AppImage; \
+      printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Flacon' \
+        'Comment=Audio File Encoder' \
+        'Exec=env QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins:/usr/lib/x86_64-linux-gnu/qt5/plugins /opt/flacon/Flacon.AppImage' \
+        'Icon=flacon' 'Terminal=false' 'Categories=AudioVideo;Audio;Encoder;' \
+        'StartupNotify=true' > /usr/share/applications/flacon.desktop; \
+    else \
+      rm -rf /opt/flacon; \
+    fi; \
+    if [ -f /tmp/scrcpy.tar.gz ]; then \
+      mkdir -p /opt/scrcpy; \
+      tar -xzf /tmp/scrcpy.tar.gz -C /opt/scrcpy --strip-components=1; \
+      ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy; \
+      rm -f /tmp/scrcpy.tar.gz; \
+    fi; \
+    if [ -f /tmp/LiveAgent.deb ]; then \
+      apt-get update && apt-get install -y /tmp/LiveAgent.deb; \
+      rm -f /tmp/LiveAgent.deb; \
+    fi; \
+    if [ -f /tmp/kasmvncserver.deb ]; then \
+      apt-get update && apt-get install -y --no-install-recommends /tmp/kasmvncserver.deb; \
+      rm -f /tmp/kasmvncserver.deb; \
+    fi; \
+    if [ -d /tmp/kasm_novnc_source ]; then \
+      rm -rf /usr/share/kasmvnc/www/*; \
+      cp -a /tmp/kasm_novnc_source/. /usr/share/kasmvnc/www/; \
+      chown -R root:ssl-cert /usr/share/kasmvnc/www; \
+      chmod -R 755 /usr/share/kasmvnc/www; \
+      rm -rf /tmp/kasm_novnc_source; \
+    fi; \
+    if [ -d /dockerstartup ]; then \
+      chmod -R +x /dockerstartup; \
+      chown -R 1000:1000 /dockerstartup; \
+    fi; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
+
+# Configure scrcpy's wireless launcher when the optional binary was supplied.
+RUN if [ -x /usr/local/bin/scrcpy ]; then \
+      printf '%s\n' '#!/bin/bash' \
+        'DEVICE_ADDR="192.168.2.210:5555"' \
+        'echo "Connecting to ${DEVICE_ADDR}..."' \
+        'adb connect "${DEVICE_ADDR}"' \
+        'sleep 1' \
+        'if adb devices | grep -q "${DEVICE_ADDR}.*device"; then' \
+        '  /usr/local/bin/scrcpy -s --no-audio "${DEVICE_ADDR}"' \
+        'else' \
+        '  echo "Unable to connect to ${DEVICE_ADDR}."' \
+        '  exit 1' \
+        'fi' > /usr/local/bin/start_scrcpy.sh && \
+      chmod +x /usr/local/bin/start_scrcpy.sh && \
+      printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' \
+        'Name=Scrcpy (192.168.2.210)' 'GenericName=Android Screen Mirroring' \
+        'Exec=/usr/local/bin/start_scrcpy.sh' 'Terminal=true' \
+        'Categories=Utility;RemoteAccess;' 'StartupNotify=true' > /usr/share/applications/scrcpy.desktop; \
+    fi
+
+# Install the current Node.js runtime and Codex CLI when the base image has network access.
+ENV NVM_DIR="/usr/local/nvm"
+RUN mkdir -p "$NVM_DIR" && \
+    curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash && \
+    . "$NVM_DIR/nvm.sh" && \
+    nvm install 22 && \
+    nvm alias default 22 && \
+    npm config set proxy "$http_proxy" && \
+    npm config set https-proxy "$https_proxy" && \
+    npm config set registry https://registry.npmmirror.com && \
+    npm install -g @openai/codex@latest && \
+    node_bin_dir=$(dirname "$(command -v node)") && \
+    ln -sf "$node_bin_dir/node" /usr/local/bin/node && \
+    ln -sf "$node_bin_dir/npm" /usr/local/bin/npm && \
+    ln -sf "$node_bin_dir/npx" /usr/local/bin/npx && \
+    ln -sf "$node_bin_dir/codex" /usr/local/bin/codex && \
+    rm -f /root/.npmrc && \
+    chmod -R 755 "$NVM_DIR"
+RUN printf '%s\n' 'export NVM_DIR="/usr/local/nvm"' \
+      '[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"' \
+      '[ -s "$NVM_DIR/bash_completion" ] && . "$NVM_DIR/bash_completion"' >> /etc/bash.bashrc
+
+# Keep Chrome software rendering settings and desktop mode launchers available.
+RUN mkdir -p /home/kasm-user/.local/share/applications && \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' \
+      'Name=切换到白天模式' 'Exec=xfconf-query -c xsettings -p /Net/ThemeName -s Adwaita' \
+      'Icon=weather-clear' 'Terminal=false' 'Categories=NoDisplay;' > \
+      /home/kasm-user/.local/share/applications/LightMode.desktop && \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' \
+      'Name=切换到夜间模式' 'Exec=xfconf-query -c xsettings -p /Net/ThemeName -s Adwaita-dark' \
+      'Icon=weather-clear-night' 'Terminal=false' 'Categories=NoDisplay;' > \
+      /home/kasm-user/.local/share/applications/DarkMode.desktop && \
+    chmod +x /home/kasm-user/.local/share/applications/*.desktop && \
+    chown -R 1000:1000 /home/kasm-user/.local/share/applications && \
+    mkdir -p /usr/share/kasmvnc/www/Downloads/Downloads && \
+    chown -R 1000:1000 /usr/share/kasmvnc/www/Downloads && \
+    chmod -R 777 /usr/share/kasmvnc/www/Downloads && \
+    chown -R 1000:1000 /home/kasm-user && \
+    chmod -R 755 /home/kasm-user && \
+    chown -R 1000:1000 /home/kasm-default-profile || true
+
+# Userspace runtime.
 ENV HOME /home/kasm-user
 WORKDIR $HOME
 USER 1000

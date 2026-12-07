@@ -363,6 +363,12 @@ multiImages:
     dockerfile: dockerfile-kasm-ubuntu-resolute-desktop
     changeFiles:
       - dockerfile-kasm-ubuntu-resolute-desktop
+      - Flacon-13.0.1-x86_64.AppImage
+      - scrcpy-linux-x86_64-v4.0.tar.gz
+      - LiveAgent-v2.0.19-Linux-x86_64.deb
+      - kasmvncserver_resolute_1.5.0_amd64.deb
+      - kasm_novnc/**
+      - dockerstartup/**
       - src/ubuntu/install/zoom/**
       - src/ubuntu/install/vs_code/**
       - src/ubuntu/install/tools/**
