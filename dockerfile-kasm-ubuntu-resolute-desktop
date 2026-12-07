@@ -9,6 +9,8 @@ ENV STARTUPDIR /dockerstartup
 WORKDIR $HOME
 
 ### Environment config
+# Disabled installers: Firefox, OnlyOffice, Signal, Zoom, Telegram, Thunderbird, and Slack.
+# They are removed after the remaining installers finish so base-image packages are also cleaned up.
 ENV DEBIAN_FRONTEND=noninteractive \
     SKIP_CLEAN=true \
     KASM_RX_HOME=$STARTUPDIR/kasmrx \
@@ -18,19 +20,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
                   /ubuntu/install/misc/install_tools.sh \
                   /ubuntu/install/chrome/install_chrome.sh \
                   /ubuntu/install/chromium/install_chromium.sh \
-                  /ubuntu/install/firefox/install_firefox.sh \
                   /ubuntu/install/sublime_text/install_sublime_text.sh \
                   /ubuntu/install/vs_code/install_vs_code.sh \
                   /ubuntu/install/nextcloud/install_nextcloud.sh \
                   /ubuntu/install/remmina/install_remmina.sh \
-                  /ubuntu/install/only_office/install_only_office.sh \
-                  /ubuntu/install/signal/install_signal.sh \
                   /ubuntu/install/gimp/install_gimp.sh \
-                  /ubuntu/install/zoom/install_zoom.sh \
                   /ubuntu/install/ansible/install_ansible.sh \
-                  /ubuntu/install/telegram/install_telegram.sh \
-                  /ubuntu/install/thunderbird/install_thunderbird.sh \
-                  /ubuntu/install/slack/install_slack.sh \
                   /ubuntu/install/gamepad_utils/install_gamepad_utils.sh \
                   /ubuntu/install/cleanup/cleanup.sh"
 
@@ -56,23 +51,6 @@ RUN printf 'Acquire::http::Proxy "%s";\n' "$http_proxy" \
       'Acquire::https::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
       >> /etc/apt/apt.conf.d/99-build-proxy
 
-# Remove desktop applications that are not part of this image before installing
-# the application set defined by the standard Ubuntu Resolute Dockerfile.
-RUN set -eux; \
-    TO_PURGE=$(dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | \
-      grep -E '^(signal-desktop|zoom|telegram-desktop|thunderbird|obs-studio|firefox|firefox-esr|onlyoffice-desktopeditors|slack-desktop|slack)(:[^[:space:]]+)?$' || true); \
-    if [ -n "$TO_PURGE" ]; then \
-      apt-get purge -y --auto-remove $TO_PURGE; \
-    fi; \
-    find /usr/share/applications /usr/local/share/applications -type f \
-      \( -iname '*signal*.desktop' -o -iname '*zoom*.desktop' -o \
-         -iname '*telegram*.desktop' -o -iname '*thunderbird*.desktop' -o \
-         -iname '*obs*.desktop' -o -iname '*firefox*.desktop' -o \
-         -iname '*onlyoffice*.desktop' -o -iname '*slack*.desktop' \) \
-      -delete 2>/dev/null || true; \
-    apt-get clean; \
-    rm -rf /var/lib/apt/lists/*
-
 # Copy and run the standard Ubuntu Resolute application installers.
 COPY ./src/ $INST_DIR
 RUN for SCRIPT in $INST_SCRIPTS; do \
@@ -84,6 +62,23 @@ RUN for SCRIPT in $INST_SCRIPTS; do \
     mkdir -p /home/kasm-user && \
     chown -R 1000:0 /home/kasm-user && \
     rm -Rf ${INST_DIR}
+
+# Remove applications that are not installed by this image's application scripts.
+# OBS is intentionally excluded and remains available in the base image.
+RUN set -eux; \
+    TO_PURGE=$(dpkg-query -W -f='${binary:Package}\n' 2>/dev/null | \
+      grep -E '^(signal-desktop|zoom|telegram-desktop|thunderbird|firefox|firefox-esr|onlyoffice-desktopeditors|slack-desktop|slack)(:[^[:space:]]+)?$' || true); \
+    if [ -n "$TO_PURGE" ]; then \
+      apt-get purge -y --auto-remove $TO_PURGE; \
+    fi; \
+    find /usr/share/applications /usr/local/share/applications -type f \
+      \( -iname '*signal*.desktop' -o -iname '*zoom*.desktop' -o \
+         -iname '*telegram*.desktop' -o -iname '*thunderbird*.desktop' -o \
+         -iname '*firefox*.desktop' -o -iname '*onlyoffice*.desktop' -o \
+         -iname '*slack*.desktop' \) \
+      -delete 2>/dev/null || true; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
 
 # Replace IBus with Fcitx5 and install the desktop utilities used by the reference image.
 RUN apt-get update && \
@@ -165,8 +160,7 @@ RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 
     chmod 710 /etc/ssl/private 2>/dev/null || true && \
     chmod 640 /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true
 
-# Keep the local Flacon, KasmVNC package, and startup files supplied beside this Dockerfile.
-COPY ./Flacon-13.0.1-x86_64.AppImage /opt/flacon/Flacon.AppImage
+# Keep the local KasmVNC package and startup files supplied beside this Dockerfile.
 COPY ./kasmvncserver_resolute_1.5.0_amd64.deb /tmp/kasmvncserver.deb
 COPY ./dockerstartup /dockerstartup
 
@@ -175,11 +169,11 @@ RUN apt-get update && \
     rm -f /tmp/kasmvncserver.deb && \
     rm -rf /var/lib/apt/lists/*
 
-# Download scrcpy, LiveAgent, and the latest noVNC release through the build proxy.
+# Install Flacon and download scrcpy, LiveAgent, and the latest noVNC release.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+      flacon jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
       libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
     mkdir -p /opt/scrcpy /tmp/novnc; \
     SCRCPY_URL=$(curl --fail --location --proxy "$https_proxy" \
@@ -211,13 +205,6 @@ RUN set -eux; \
     chmod -R 755 /usr/share/kasmvnc/www; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
-
-# Configure the Flacon desktop entry.
-RUN printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Flacon' \
-      'Comment=Audio File Encoder' \
-      'Exec=env QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins:/usr/lib/x86_64-linux-gnu/qt5/plugins /opt/flacon/Flacon.AppImage' \
-      'Icon=flacon' 'Terminal=false' 'Categories=AudioVideo;Audio;Encoder;' \
-      'StartupNotify=true' > /usr/share/applications/flacon.desktop
 
 # Configure scrcpy's wireless launcher.
 RUN printf '%s\n' '#!/bin/bash' \
