@@ -41,15 +41,15 @@ ENV http_proxy=$http_proxy \
     no_proxy=$no_proxy \
     NO_PROXY=$NO_PROXY
 
-# Route APT traffic through the build proxy while allowing configured mirrors to bypass it.
-RUN printf 'Acquire::http::Proxy "%s";\n' "$http_proxy" \
-      > /etc/apt/apt.conf.d/99-build-proxy && \
-    printf 'Acquire::https::Proxy "%s";\n' "$https_proxy" \
-      >> /etc/apt/apt.conf.d/99-build-proxy && \
-    printf '%s\n' \
-      'Acquire::http::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
-      'Acquire::https::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
-      >> /etc/apt/apt.conf.d/99-build-proxy
+# Route APT traffic through the build proxy when one is supplied.
+RUN if [ -n "$http_proxy" ] || [ -n "$https_proxy" ]; then \
+      printf 'Acquire::http::Proxy "%s";\n' "$http_proxy" > /etc/apt/apt.conf.d/99-build-proxy && \
+      printf 'Acquire::https::Proxy "%s";\n' "$https_proxy" >> /etc/apt/apt.conf.d/99-build-proxy && \
+      printf '%s\n' \
+        'Acquire::http::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
+        'Acquire::https::Proxy::mirrors.ustc.edu.cn "DIRECT";' \
+        >> /etc/apt/apt.conf.d/99-build-proxy; \
+    fi
 
 # Copy and run the standard Ubuntu Resolute application installers.
 COPY ./src/ $INST_DIR

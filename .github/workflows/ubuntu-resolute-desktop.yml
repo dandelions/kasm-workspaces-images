@@ -88,8 +88,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: validate
     env:
-      BUILD_HTTP_PROXY: ${{ inputs.http_proxy || 'http://192.168.2.1:37896' }}
-      BUILD_HTTPS_PROXY: ${{ inputs.https_proxy || 'http://192.168.2.1:37896' }}
+      BUILD_HTTP_PROXY: ${{ inputs.http_proxy }}
+      BUILD_HTTPS_PROXY: ${{ inputs.https_proxy }}
       BUILD_NO_PROXY: localhost,127.0.0.1,sharedchat,ustc.edu.cn,.ustc.edu.cn,.ftp.sjtu.edu
     steps:
       - name: Check out source
