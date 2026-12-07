@@ -141,13 +141,20 @@ RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 
 # Keep startup customizations overridable by Docker Compose.
 COPY ./dockerstartup/ /dockerstartup/
 
-# Install Flacon and download scrcpy, LiveAgent, and the latest noVNC release.
+# Install Flacon from its latest release and download scrcpy, LiveAgent, and noVNC.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      flacon jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+      jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
       libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
-    mkdir -p /opt/scrcpy /tmp/novnc; \
+    mkdir -p /opt/flacon /opt/scrcpy /tmp/novnc; \
+    FLACON_URL=$(curl --fail --location \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/flacon/flacon/releases/latest | \
+      jq -r '.assets[] | select(.name | endswith("x86_64.AppImage")) | .browser_download_url' | head -n 1); \
+    test -n "$FLACON_URL"; \
+    curl --fail --location -o /opt/flacon/Flacon.AppImage "$FLACON_URL"; \
+    chmod +x /opt/flacon/Flacon.AppImage; \
     SCRCPY_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/Genymobile/scrcpy/releases/latest | \
@@ -177,6 +184,13 @@ RUN set -eux; \
     chmod -R 755 /usr/share/kasmvnc/www; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
+
+# Register the Flacon audio file encoder.
+RUN printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Flacon' \
+      'Comment=Audio File Encoder' \
+      'Exec=/opt/flacon/Flacon.AppImage' 'Icon=flacon' 'Terminal=false' \
+      'Categories=AudioVideo;Audio;Encoder;' 'StartupNotify=true' \
+      > /usr/share/applications/flacon.desktop
 
 # Configure scrcpy's wireless launcher.
 RUN printf '%s\n' '#!/bin/bash' \
