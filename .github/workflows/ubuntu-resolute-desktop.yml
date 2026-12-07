@@ -11,16 +11,17 @@ on:
         required: false
         default: develop
       http_proxy:
-        description: HTTP proxy used during the image build
+        description: Optional HTTP proxy used during the image build
         required: false
-        default: http://192.168.2.1:37896
+        default: ""
       https_proxy:
-        description: HTTPS proxy used during the image build
+        description: Optional HTTPS proxy used during the image build
         required: false
-        default: http://192.168.2.1:37896
+        default: ""
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   validate:
@@ -108,14 +109,22 @@ jobs:
             echo "Using manually supplied build proxy: ${{ inputs.http_proxy }}"
           fi
 
-      - name: Build image without publishing
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image to GHCR
         uses: docker/build-push-action@v6
         with:
           context: .
           file: dockerfile-kasm-ubuntu-resolute-desktop
-          push: false
-          load: false
-          tags: kasmweb/ubuntu-resolute-desktop:ci-${{ github.sha }}
+          push: true
+          tags: |
+            ghcr.io/dandelions/ubuntu-resolute-desktop:sha-${{ github.sha }}
+            ghcr.io/dandelions/ubuntu-resolute-desktop:feature-ubuntu-resolute-desktop-customized
           build-args: |
             BASE_TAG=${{ inputs.base_tag || 'develop' }}
             http_proxy=${{ env.BUILD_HTTP_PROXY }}
