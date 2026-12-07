@@ -160,14 +160,8 @@ RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 
     chmod 710 /etc/ssl/private 2>/dev/null || true && \
     chmod 640 /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true
 
-# Keep the local KasmVNC package and startup files supplied beside this Dockerfile.
-COPY ./kasmvncserver_resolute_1.5.0_amd64.deb /tmp/kasmvncserver.deb
-COPY ./dockerstartup /dockerstartup
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends /tmp/kasmvncserver.deb && \
-    rm -f /tmp/kasmvncserver.deb && \
-    rm -rf /var/lib/apt/lists/*
+# Keep startup customizations overridable by Docker Compose.
+COPY ./dockerstartup/ /dockerstartup/
 
 # Install Flacon and download scrcpy, LiveAgent, and the latest noVNC release.
 RUN set -eux; \

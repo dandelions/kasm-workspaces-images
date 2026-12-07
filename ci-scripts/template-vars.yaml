@@ -363,7 +363,6 @@ multiImages:
     dockerfile: dockerfile-kasm-ubuntu-resolute-desktop
     changeFiles:
       - dockerfile-kasm-ubuntu-resolute-desktop
-      - kasmvncserver_resolute_1.5.0_amd64.deb
       - dockerstartup/**
       - src/ubuntu/install/vs_code/**
       - src/ubuntu/install/tools/**

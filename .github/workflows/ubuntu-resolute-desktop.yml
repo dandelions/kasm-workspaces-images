@@ -75,22 +75,13 @@ jobs:
           print(f"Validated {len(blocks)} RUN blocks and all active installer paths")
           PY
 
-      - name: Check required local build inputs
+      - name: Check Docker Compose override directory
         shell: bash
         run: |
           set -euo pipefail
-          missing=()
-          for path in \
-            kasmvncserver_resolute_1.5.0_amd64.deb \
-            dockerstartup; do
-            if [[ ! -e "$path" ]]; then
-              missing+=("$path")
-            fi
-          done
-          if ((${#missing[@]})); then
-            printf 'Missing required Docker build input: %s\n' "${missing[@]}"
-            exit 1
-          fi
+          test -d dockerstartup
+          test -f dockerstartup/.gitkeep
+          echo 'dockerstartup/ is present and can be replaced by a Compose bind mount.'
 
   build:
     name: Build Ubuntu Resolute desktop image
@@ -106,6 +97,16 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Configure optional proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${{ inputs.http_proxy || '' }}" ]]; then
+            echo 'No proxy input supplied; GitHub runner network will be used directly.'
+          else
+            echo "Using manually supplied build proxy: ${{ inputs.http_proxy }}"
+          fi
 
       - name: Build image without publishing
         uses: docker/build-push-action@v6
