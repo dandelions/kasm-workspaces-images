@@ -248,9 +248,6 @@ RUN mkdir -p /home/kasm-user/.local/share/applications && \
       /home/kasm-user/.local/share/applications/DarkMode.desktop && \
     chmod +x /home/kasm-user/.local/share/applications/*.desktop && \
     chown -R 1000:1000 /home/kasm-user/.local/share/applications && \
-    mkdir -p /usr/share/kasmvnc/www/Downloads/Downloads && \
-    chown -R 1000:1000 /usr/share/kasmvnc/www/Downloads && \
-    chmod -R 777 /usr/share/kasmvnc/www/Downloads && \
     chown -R 1000:1000 /home/kasm-user && \
     chmod -R 755 /home/kasm-user && \
     chown -R 1000:1000 /home/kasm-default-profile || true
