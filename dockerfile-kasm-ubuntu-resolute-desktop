@@ -117,7 +117,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends \
       jq unzip libfuse2 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
       libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0; \
-    mkdir -p /opt/flacon /opt/scrcpy /tmp/novnc; \
+    mkdir -p /opt/flacon /opt/scrcpy /opt/magpie /tmp/novnc; \
     FLACON_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/flacon/flacon/releases/latest | \
@@ -132,6 +132,14 @@ RUN set -eux; \
     curl --fail --location -o /tmp/scrcpy.tar.gz "$SCRCPY_URL"; \
     tar -xzf /tmp/scrcpy.tar.gz -C /opt/scrcpy --strip-components=1; \
     ln -sf /opt/scrcpy/scrcpy /usr/local/bin/scrcpy; \
+    MAGPIE_URL=$(curl --fail --location \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/yetone/magpie/releases/latest | \
+      jq -r '.assets[] | select(.name == "magpie-linux-amd64") | .browser_download_url' | head -n 1); \
+    test -n "$MAGPIE_URL"; \
+    curl --fail --location -o /opt/magpie/magpie "$MAGPIE_URL"; \
+    chmod +x /opt/magpie/magpie; \
+    ln -sf /opt/magpie/magpie /usr/local/bin/magpie; \
     NOVNC_URL=$(curl --fail --location \
       -H 'Accept: application/vnd.github+json' \
       https://api.github.com/repos/dandelions/noVNC/releases/latest | \
@@ -148,10 +156,25 @@ RUN set -eux; \
       jq -r '.assets[] | select(.name | endswith("Linux-x86_64.deb")) | .browser_download_url' | head -n 1); \
     curl --fail --location -o /tmp/LiveAgent.deb "$LIVEAGENT_URL"; \
     apt-get install -y /tmp/LiveAgent.deb; \
-    rm -f /tmp/LiveAgent.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
+    OPENIDEA_URL=$(curl --fail --location \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/l0ng-ai/openidea/releases/latest | \
+      jq -r '.assets[] | select(.name | test("OpenIDEA_[0-9.]+_amd64\\.deb$")) | .browser_download_url' | head -n 1); \
+    test -n "$OPENIDEA_URL"; \
+    curl --fail --location -o /tmp/openidea.deb "$OPENIDEA_URL"; \
+    apt-get install -y /tmp/openidea.deb; \
+    rm -f /tmp/LiveAgent.deb /tmp/openidea.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
     rm -rf /tmp/novnc; \
     chown -R root:ssl-cert /usr/share/kasmvnc/www; \
     chmod -R 755 /usr/share/kasmvnc/www; \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=Magpie' \
+      'Comment=AI provider and agent gateway' 'Exec=/usr/local/bin/magpie' \
+      'Icon=applications-internet' 'Terminal=false' 'Categories=Development;Network;' \
+      > /usr/share/applications/magpie.desktop; \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=OpenIDEA' \
+      'Comment=Native code editor' 'Exec=/usr/bin/openidea' \
+      'Icon=applications-development' 'Terminal=false' 'Categories=Development;IDE;' \
+      > /usr/share/applications/openidea.desktop; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
