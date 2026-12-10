@@ -179,8 +179,7 @@ RUN set -eux; \
       'Comment=Desktop music player' 'Exec=lx-music-desktop' \
       'Icon=lx-music-desktop' 'Terminal=false' 'Categories=AudioVideo;Audio;Player;' \
       > /usr/share/applications/lx-music-desktop.desktop; \
-    mkdir -p /opt/scrcpy /opt/magpie /home/kasm-user/.local/share/applications; \
-    chown -R 1000:1000 /opt/scrcpy /opt/magpie /home/kasm-user/.local/share/applications; \
+    mkdir -p /opt/scrcpy /opt/magpie; \
     chmod -R a+rX /opt/scrcpy /opt/magpie; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
@@ -240,7 +239,6 @@ RUN mkdir -p /home/kasm-user/.local/share/applications && \
       'Icon=weather-clear-night' 'Terminal=false' 'Categories=NoDisplay;' > \
       /home/kasm-user/.local/share/applications/DarkMode.desktop && \
     chmod +x /home/kasm-user/.local/share/applications/*.desktop && \
-    chown -R 1000:1000 /home/kasm-user/.local/share/applications && \
     mkdir -p /usr/share/kasmvnc/www/Downloads && \
     chown -R 1000:1000 /usr/share/kasmvnc/www/Downloads && \
     chmod -R 777 /usr/share/kasmvnc/www/Downloads && \
