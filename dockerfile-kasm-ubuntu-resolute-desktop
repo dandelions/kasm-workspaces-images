@@ -179,7 +179,7 @@ RUN set -eux; \
       'Comment=Desktop music player' 'Exec=lx-music-desktop' \
       'Icon=lx-music-desktop' 'Terminal=false' 'Categories=AudioVideo;Audio;Player;' \
       > /usr/share/applications/lx-music-desktop.desktop; \
-    mkdir -p /opt/scrcpy /opt/magpie; \
+    mkdir -p /opt/scrcpy /opt/magpie /home/kasm-user/.local/share/applications; \
     chown -R 1000:1000 /opt/scrcpy /opt/magpie /home/kasm-user/.local/share/applications; \
     chmod -R a+rX /opt/scrcpy /opt/magpie; \
     apt-get clean; \
