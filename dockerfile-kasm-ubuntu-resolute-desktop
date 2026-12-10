@@ -69,7 +69,7 @@ RUN apt-get update && \
       dconf-cli x11-utils wget ca-certificates onboard flameshot \
       zip unzip p7zip-full variety adb android-sdk-platform-tools-common \
       libsdl2-2.0-0 libavcodec-extra libavformat-dev libswscale-dev libusb-1.0-0 \
-      cron libwebkit2gtk-4.1-0 && \
+      cron libwebkit2gtk-4.1-0 sudo && \
     mkdir -p /var/run/dbus && \
     dbus-uuidgen --ensure=/etc/machine-id && \
     locale-gen zh_CN.UTF-8 && \
@@ -90,35 +90,8 @@ RUN mkdir -p /etc/skel/.config && \
     printf '%s\n' '[Default Applications]' 'inode/directory=nemo.desktop' \
       'x-scheme-handler/file=nemo.desktop' > /etc/skel/.config/mimeapps.list
 
-# Set the Fcitx5 defaults and desktop environment variables for new profiles.
-RUN mkdir -p /etc/skel/.config/fcitx5 /etc/profile.d && \
-    printf '%s\n' '[Hotkey]' 'EnumerateWithTriggerKeys=True' '' \
-      '[Hotkey/TriggerKeys]' '0=Control+space' '1=Shift+Shift_L' > /etc/skel/.config/fcitx5/config && \
-    printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=us' 'DefaultIM=pinyin' '' \
-      '[Groups/0/Items/0]' 'Name=pinyin' 'Layout=' '' \
-      '[Groups/0/Items/1]' 'Name=keyboard-us' 'Layout=' '' \
-      '[GroupOrder]' '0=Default' > /etc/skel/.config/fcitx5/profile && \
-    printf '%s\n' \
-      'export GTK_IM_MODULE=fcitx' \
-      'export QT_IM_MODULE=fcitx' \
-      'export XMODIFIERS=@im=fcitx' \
-      'export CLUTTER_IM_MODULE=fcitx' \
-      'export XDG_RUNTIME_DIR=/run/user/1000' \
-      'export GDK_BACKEND=x11' \
-      'export GSK_RENDERER=cairo' \
-      'export LIBGL_ALWAYS_SOFTWARE=1' > /etc/profile.d/fcitx.sh && \
-    chmod +x /etc/profile.d/fcitx.sh
-
-RUN printf '%s\n' \
-      'GTK_IM_MODULE=fcitx' \
-      'QT_IM_MODULE=fcitx' \
-      'XMODIFIERS=@im=fcitx' \
-      'CLUTTER_IM_MODULE=fcitx' \
-      'XDG_RUNTIME_DIR=/run/user/1000' \
-      'GDK_BACKEND=x11' \
-      'GSK_RENDERER=cairo' \
-      'LIBGL_ALWAYS_SOFTWARE=1' >> /etc/environment && \
-    mkdir -p /run/user/1000 && \
+# Create the runtime directory used by the desktop session.
+RUN mkdir -p /run/user/1000 && \
     chown 1000:1000 /run/user/1000 && \
     chmod 700 /run/user/1000
 
@@ -128,10 +101,7 @@ RUN mkdir -p /etc/xdg/autostart && \
       'Exec=variety --nowelcome' 'X-GNOME-Autostart-enabled=true' > /etc/xdg/autostart/variety.desktop && \
     printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Onboard On-Screen Keyboard' \
       'Exec=onboard' 'Hidden=false' 'NoDisplay=false' \
-      'X-GNOME-Autostart-enabled=true' > /etc/xdg/autostart/onboard.desktop && \
-    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Exec=sh -c "sleep 2 && fcitx5 -d --replace"' \
-      'Hidden=false' 'NoDisplay=false' 'X-GNOME-Autostart-enabled=true' \
-      'Name=Fcitx5 Daemon' > /etc/xdg/autostart/fcitx5.desktop
+      'X-GNOME-Autostart-enabled=true' > /etc/xdg/autostart/onboard.desktop
 
 # Allow KasmVNC to read the generated snakeoil certificate when present.
 RUN chown root:ssl-cert /etc/ssl/private /etc/ssl/private/ssl-cert-snakeoil.key 2>/dev/null || true && \
