@@ -163,7 +163,14 @@ RUN set -eux; \
     test -n "$OPENIDEA_URL"; \
     curl --fail --location -o /tmp/openidea.deb "$OPENIDEA_URL"; \
     apt-get install -y /tmp/openidea.deb; \
-    rm -f /tmp/LiveAgent.deb /tmp/openidea.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
+    LX_MUSIC_URL=$(curl --fail --location \
+      -H 'Accept: application/vnd.github+json' \
+      https://api.github.com/repos/lyswhut/lx-music-desktop/releases/latest | \
+      jq -r '.assets[] | select(.name | test("lx-music-desktop_[0-9.]+_amd64\\.deb$")) | .browser_download_url' | head -n 1); \
+    test -n "$LX_MUSIC_URL"; \
+    curl --fail --location -o /tmp/lx-music-desktop.deb "$LX_MUSIC_URL"; \
+    apt-get install -y /tmp/lx-music-desktop.deb; \
+    rm -f /tmp/LiveAgent.deb /tmp/openidea.deb /tmp/lx-music-desktop.deb /tmp/scrcpy.tar.gz /tmp/novnc.zip; \
     rm -rf /tmp/novnc; \
     chown -R root:ssl-cert /usr/share/kasmvnc/www; \
     chmod -R 755 /usr/share/kasmvnc/www; \
@@ -175,6 +182,13 @@ RUN set -eux; \
       'Comment=Native code editor' 'Exec=/usr/bin/openidea' \
       'Icon=applications-development' 'Terminal=false' 'Categories=Development;IDE;' \
       > /usr/share/applications/openidea.desktop; \
+    printf '%s\n' '[Desktop Entry]' 'Version=1.0' 'Type=Application' 'Name=LX Music' \
+      'Comment=Desktop music player' 'Exec=lx-music-desktop' \
+      'Icon=lx-music-desktop' 'Terminal=false' 'Categories=AudioVideo;Audio;Player;' \
+      > /usr/share/applications/lx-music-desktop.desktop; \
+    mkdir -p /opt/flacon /opt/scrcpy /opt/magpie; \
+    chown -R 1000:1000 /opt/flacon /opt/scrcpy /opt/magpie /home/kasm-user/.local/share/applications; \
+    chmod -R a+rX /opt/flacon /opt/scrcpy /opt/magpie; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
 
