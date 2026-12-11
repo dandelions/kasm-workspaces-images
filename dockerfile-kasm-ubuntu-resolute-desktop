@@ -62,7 +62,8 @@ RUN set -eux; \
 RUN apt-get update && \
     apt-get purge -y ibus ibus-libpinyin ibus-gtk ibus-gtk3 ibus-data || true && \
     apt-get install -y --no-install-recommends \
-      locales locales-all fonts-wqy-microhei dbus-x11 \
+      locales locales-all language-pack-zh-hans language-pack-gnome-zh-hans \
+      fonts-wqy-microhei dbus-x11 \
       fcitx5 fcitx5-pinyin fcitx5-chinese-addons fcitx5-configtool \
       fcitx5-frontend-gtk2 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 \
       libgtk-3-bin libgtk2.0-bin zenity kdialog xdg-desktop-portal xdg-desktop-portal-gtk \
